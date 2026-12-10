@@ -23,15 +23,12 @@ permissions:
   contents: read
   packages: read
 
-env:
-  CI_IMAGE: ghcr.io/dalongzhuazi/harmonyos-ci:api26r
-
 jobs:
   build:
     name: Lint & Assemble HAP
     runs-on: ubuntu-latest
     container:
-      image: ${{ inputs.image || env.CI_IMAGE }}
+      image: ${{ inputs.image || 'ghcr.io/dalongzhuazi/harmonyos-ci:api26r' }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -69,7 +66,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          find . -type f -name '*.hap' -path '*/outputs/*'             -not -path './oh_modules/*' -not -path './node_modules/*'             -exec cp -v {} dist/ \;
+          find . -type f -name '*.hap' -path '*/outputs/*' \
+            -not -path './oh_modules/*' -not -path './node_modules/*' \
+            -exec cp -v {} dist/ \;
           shopt -s nullglob
           haps=(dist/*.hap)
           if [ ${#haps[@]} -eq 0 ]; then
