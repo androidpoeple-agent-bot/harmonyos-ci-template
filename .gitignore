@@ -1,0 +1,11 @@
+node_modules/
+oh_modules/
+**/build/
+.hvigor/
+.idea/
+dist/
+local.properties
+*.hap
+*.har
+*.hsp
+*.app

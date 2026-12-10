@@ -1,0 +1,91 @@
+name: HarmonyOS CI (Lint & Build HAP)
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: 'Override HarmonyOS CI container image'
+        required: false
+        default: ''
+      build_mode:
+        description: 'Build mode (debug or release)'
+        required: false
+        default: 'debug'
+
+concurrency:
+  group: harmonyos-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  CI_IMAGE: ghcr.io/dalongzhuazi/harmonyos-ci:api26r
+
+jobs:
+  build:
+    name: Lint & Assemble HAP
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ inputs.image || env.CI_IMAGE }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache hvigor & oh_modules
+        uses: actions/cache@v4
+        with:
+          path: |
+            /root/.hvigor
+            **/oh_modules
+          key: hvigor-${{ runner.os }}-${{ hashFiles('**/oh-package*.json5') }}
+          restore-keys: |
+            hvigor-${{ runner.os }}-
+
+      - name: Install dependencies (ohpm)
+        run: ohpm install --all
+
+      - name: Static check (codelinter)
+        run: |
+          if command -v codelinter >/dev/null 2>&1; then
+            codelinter -s .
+          else
+            echo "::notice::codelinter not found in container, skipping"
+          fi
+
+      - name: Build HAP (hvigorw)
+        run: |
+          MODE="${{ inputs.build_mode || 'debug' }}"
+          hvigorw assembleHap --mode module -p product=default -p buildMode="$MODE" --no-daemon --stacktrace
+
+      - name: Collect & verify HAP artifact
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find . -type f -name '*.hap' -path '*/outputs/*'             -not -path './oh_modules/*' -not -path './node_modules/*'             -exec cp -v {} dist/ \;
+          shopt -s nullglob
+          haps=(dist/*.hap)
+          if [ ${#haps[@]} -eq 0 ]; then
+            echo "::error::No .hap produced"
+            exit 1
+          fi
+          for h in "${haps[@]}"; do
+            size=$(stat -c%s "$h")
+            echo "Verified HAP: $h ($size bytes)"
+            [ "$size" -gt 0 ]
+          done
+
+      - name: Upload HAP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hap-unsigned
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
